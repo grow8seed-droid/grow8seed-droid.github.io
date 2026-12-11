@@ -197,7 +197,7 @@ $('postBtn').onclick = async () => {
   $('postMsg').className = 'muted';
   $('postMsg').textContent = 'Uploading your video to TikTok…';
   const r = await api({
-    action: 'post',
+    action: 'post_init',
     access_token: sessionStorage.getItem('tt_token'),
     title: $('title').value,
     privacy_level: $('privacy').value,
@@ -206,13 +206,14 @@ $('postBtn').onclick = async () => {
     disable_stitch: !$('allowStitch').checked,
     brand_organic_toggle: $('disclose').checked && $('yourBrand').checked,
     brand_content_toggle: $('disclose').checked && $('brandedContent').checked,
-    mime: f.type || 'video/mp4',
-    video_b64: await toB64(f)
+    size: f.size
   });
   if (!r.ok) { $('postMsg').className = 'warn'; $('postMsg').textContent = 'Post failed: ' + JSON.stringify(r.detail || r.error); validate(); return; }
+  const up = await fetch(r.data.upload_url, { method: 'PUT', headers: { 'Content-Type': f.type || 'video/mp4', 'Content-Range': 'bytes 0-' + (f.size - 1) + '/' + f.size }, body: f });
+  if (!up.ok) { $('postMsg').className = 'warn'; $('postMsg').textContent = 'Upload failed (' + up.status + '). Please try again.'; validate(); return; }
   $('postMsg').className = 'ok';
   $('postMsg').textContent = 'Uploaded. Your video is being processed by TikTok; it can take a few minutes to appear on your profile.';
-  poll(r.publish_id, 0);
+  poll(r.data.publish_id, 0);
 };
 
 async function poll(id, n) {
