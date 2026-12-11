@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FengShuiTR Publisher</title>
+<style>
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #f6f6f7; color: #161823; margin: 0; }
+  header { background: #fff; border-bottom: 1px solid #e3e3e6; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; }
+  header b { font-size: 18px; }
+  main { max-width: 720px; margin: 24px auto; padding: 0 16px; }
+  .card { background: #fff; border: 1px solid #e3e3e6; border-radius: 10px; padding: 20px; margin-bottom: 16px; }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+  button { font: inherit; border: 0; border-radius: 6px; padding: 10px 18px; cursor: pointer; }
+  .primary { background: #fe2c55; color: #fff; font-weight: 600; }
+  .primary:disabled { background: #f3b3c0; cursor: not-allowed; }
+  .ghost { background: #f1f1f2; }
+  .row { display: flex; align-items: center; gap: 12px; }
+  .avatar { width: 44px; height: 44px; border-radius: 50%; background: #ddd; object-fit: cover; }
+  label.f { display: block; font-weight: 600; margin: 16px 0 6px; }
+  input[type=text], select { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid #c9c9ce; border-radius: 6px; font: inherit; }
+  .toggles label { display: inline-flex; align-items: center; gap: 6px; margin-right: 18px; }
+  .muted { color: #6b6c73; font-size: 13px; }
+  .warn { color: #b42318; font-size: 14px; }
+  .ok { color: #067647; }
+  video { max-width: 260px; max-height: 420px; border-radius: 8px; background: #000; display: block; margin-top: 10px; }
+  .sub { margin: 8px 0 0 26px; }
+  footer { text-align: center; padding: 24px; font-size: 13px; }
+  footer a { color: #6b6c73; }
+</style>
+</head>
+<body>
+<header><b>FengShuiTR Publisher</b><span id="who" class="muted"></span></header>
+<main>
+
+  <div class="card" id="loginCard">
+    <h2>1. Connect your TikTok account</h2>
+    <p class="muted">FengShuiTR Publisher posts your daily Feng Shui tip videos to your own TikTok account. Log in with TikTok to continue.</p>
+    <button class="primary" id="loginBtn">Continue with TikTok</button>
+    <p id="loginMsg" class="muted"></p>
+  </div>
+
+  <div class="card" id="postCard" hidden>
+    <h2>2. Post a video to TikTok</h2>
+    <div class="row" id="creatorRow">
+      <img class="avatar" id="cAvatar" alt="">
+      <div><div>Posting to <b id="cNick"></b></div><div class="muted" id="cUser"></div></div>
+    </div>
+    <p id="capMsg" class="warn" hidden></p>
+
+    <label class="f" for="file">Video</label>
+    <input type="file" id="file" accept="video/mp4,video/quicktime,video/webm">
+    <div id="durMsg" class="warn"></div>
+    <video id="preview" controls hidden></video>
+
+    <label class="f" for="title">Caption</label>
+    <input type="text" id="title" maxlength="2200" placeholder="Write a caption">
+
+    <label class="f" for="privacy">Who can view this video</label>
+    <select id="privacy"><option value="" selected disabled>Select privacy</option></select>
+
+    <label class="f">Allow users to</label>
+    <div class="toggles">
+      <label><input type="checkbox" id="allowComment"> Comment</label>
+      <label><input type="checkbox" id="allowDuet"> Duet</label>
+      <label><input type="checkbox" id="allowStitch"> Stitch</label>
+    </div>
+
+    <label class="f"><input type="checkbox" id="disclose"> Disclose video content</label>
+    <div class="muted">Turn on to disclose that this video promotes goods or services in exchange for something of value.</div>
+    <div id="discloseBox" class="sub" hidden>
+      <label><input type="checkbox" id="yourBrand"> Your brand</label>
+      <div class="muted sub">You are promoting yourself or your own business. This video will be labeled as "Promotional content".</div>
+      <label><input type="checkbox" id="brandedContent"> Branded content</label>
+      <div class="muted sub">You are promoting another brand or a third party. This video will be labeled as "Paid partnership".</div>
+      <div id="discloseHint" class="warn"></div>
+    </div>
+
+    <p class="muted" id="consent">By posting, you agree to TikTok's <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank">Music Usage Confirmation</a>.</p>
+
+    <button class="primary" id="postBtn" disabled>Post to TikTok</button>
+    <button class="ghost" id="logoutBtn">Disconnect</button>
+    <p id="postMsg"></p>
+  </div>
+
+</main>
+<footer><a href="../privacy.html">Privacy Policy</a> · <a href="../terms.html">Terms of Service</a></footer>
+
+<script>
+const CLIENT_KEY = 'sbawnfuyjkiogpmwc9';
+const REDIRECT_URI = 'https://grow8seed-droid.github.io/tiktok/';
+const BACKEND = 'http://localhost:5678/webhook/tt-demo';
+const SCOPES = 'user.info.basic,video.publish,video.upload';
+const $ = (id) => document.getElementById(id);
+let creator = null, videoDur = 0;
+
+async function api(body) {
+  const r = await fetch(BACKEND, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  return r.json();
+}
+
+$('loginBtn').onclick = () => {
+  const state = Math.random().toString(36).slice(2);
+  sessionStorage.setItem('tt_state', state);
+  const u = new URL('https://www.tiktok.com/v2/auth/authorize/');
+  u.searchParams.set('client_key', CLIENT_KEY);
+  u.searchParams.set('scope', SCOPES);
+  u.searchParams.set('response_type', 'code');
+  u.searchParams.set('redirect_uri', REDIRECT_URI);
+  u.searchParams.set('state', state);
+  location.href = u.toString();
+};
+
+$('logoutBtn').onclick = () => { sessionStorage.clear(); location.href = REDIRECT_URI; };
+
+async function boot() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('error')) { $('loginMsg').textContent = 'TikTok login was cancelled: ' + q.get('error_description'); }
+  if (q.get('code')) {
+    if (q.get('state') !== sessionStorage.getItem('tt_state')) { $('loginMsg').textContent = 'Login state mismatch, please try again.'; return; }
+    $('loginMsg').textContent = 'Connecting…';
+    const t = await api({ action: 'token', code: q.get('code') });
+    history.replaceState(null, '', REDIRECT_URI);
+    if (!t.ok) { $('loginMsg').textContent = 'Could not connect: ' + JSON.stringify(t.detail || t.error); return; }
+    sessionStorage.setItem('tt_token', t.access_token);
+    if (t.user) sessionStorage.setItem('tt_user', JSON.stringify(t.user));
+  }
+  if (sessionStorage.getItem('tt_token')) await loadCreator();
+}
+
+async function loadCreator() {
+  const token = sessionStorage.getItem('tt_token');
+  const c = await api({ action: 'creator', access_token: token });
+  if (!c.ok) { $('loginMsg').textContent = 'Could not load your TikTok posting settings: ' + JSON.stringify(c.error); return; }
+  creator = c.creator;
+  const user = JSON.parse(sessionStorage.getItem('tt_user') || 'null');
+  $('who').textContent = 'Connected: ' + creator.creator_nickname;
+  $('cNick').textContent = creator.creator_nickname;
+  $('cUser').textContent = '@' + creator.creator_username;
+  $('cAvatar').src = creator.creator_avatar_url || (user && user.avatar_url) || '';
+  const sel = $('privacy');
+  const names = { PUBLIC_TO_EVERYONE: 'Everyone', MUTUAL_FOLLOW_FRIENDS: 'Friends', FOLLOWER_OF_CREATOR: 'Followers', SELF_ONLY: 'Only me' };
+  (creator.privacy_level_options || []).forEach(v => { const o = document.createElement('option'); o.value = v; o.textContent = names[v] || v; sel.appendChild(o); });
+  if (creator.comment_disabled) { $('allowComment').disabled = true; $('allowComment').parentElement.title = 'Disabled in your TikTok settings'; }
+  if (creator.duet_disabled) { $('allowDuet').disabled = true; $('allowDuet').parentElement.title = 'Disabled in your TikTok settings'; }
+  if (creator.stitch_disabled) { $('allowStitch').disabled = true; $('allowStitch').parentElement.title = 'Disabled in your TikTok settings'; }
+  $('loginCard').hidden = true;
+  $('postCard').hidden = false;
+  validate();
+}
+
+$('file').onchange = () => {
+  const f = $('file').files[0];
+  $('durMsg').textContent = '';
+  if (!f) { $('preview').hidden = true; validate(); return; }
+  const v = $('preview');
+  v.src = URL.createObjectURL(f);
+  v.hidden = false;
+  v.onloadedmetadata = () => {
+    videoDur = v.duration;
+    const max = creator && creator.max_video_post_duration_sec;
+    if (max && videoDur > max) $('durMsg').textContent = 'This video is longer than ' + max + ' seconds, the maximum your account can post.';
+    validate();
+  };
+};
+
+$('disclose').onchange = () => { $('discloseBox').hidden = !$('disclose').checked; validate(); };
+['yourBrand', 'brandedContent', 'privacy', 'title'].forEach(id => $(id).addEventListener('input', validate));
+['yourBrand', 'brandedContent', 'privacy'].forEach(id => $(id).addEventListener('change', validate));
+
+function validate() {
+  const branded = $('disclose').checked && $('brandedContent').checked;
+  const selfOnly = [...$('privacy').options].find(o => o.value === 'SELF_ONLY');
+  if (selfOnly) {
+    selfOnly.disabled = branded;
+    selfOnly.textContent = branded ? 'Only me (not available for branded content)' : 'Only me';
+    if (branded && $('privacy').value === 'SELF_ONLY') $('privacy').value = '';
+  }
+  let consent = 'By posting, you agree to TikTok\'s <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank">Music Usage Confirmation</a>';
+  if (branded) consent = 'By posting, you agree to TikTok\'s <a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank">Branded Content Policy</a> and <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank">Music Usage Confirmation</a>';
+  $('consent').innerHTML = consent + '.';
+  let hint = '';
+  if ($('disclose').checked && !$('yourBrand').checked && !$('brandedContent').checked) hint = 'You need to indicate if your content promotes yourself, a third party, or both.';
+  $('discloseHint').textContent = hint;
+  const max = creator && creator.max_video_post_duration_sec;
+  const okDur = !max || !videoDur || videoDur <= max;
+  $('postBtn').disabled = !($('file').files[0] && $('privacy').value && okDur && !hint);
+}
+
+function toB64(file) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(file); });
+}
+
+$('postBtn').onclick = async () => {
+  const f = $('file').files[0];
+  $('postBtn').disabled = true;
+  $('postMsg').className = 'muted';
+  $('postMsg').textContent = 'Uploading your video to TikTok…';
+  const r = await api({
+    action: 'post',
+    access_token: sessionStorage.getItem('tt_token'),
+    title: $('title').value,
+    privacy_level: $('privacy').value,
+    disable_comment: !$('allowComment').checked,
+    disable_duet: !$('allowDuet').checked,
+    disable_stitch: !$('allowStitch').checked,
+    brand_organic_toggle: $('disclose').checked && $('yourBrand').checked,
+    brand_content_toggle: $('disclose').checked && $('brandedContent').checked,
+    mime: f.type || 'video/mp4',
+    video_b64: await toB64(f)
+  });
+  if (!r.ok) { $('postMsg').className = 'warn'; $('postMsg').textContent = 'Post failed: ' + JSON.stringify(r.detail || r.error); validate(); return; }
+  $('postMsg').className = 'ok';
+  $('postMsg').textContent = 'Uploaded. Your video is being processed by TikTok; it can take a few minutes to appear on your profile.';
+  poll(r.publish_id, 0);
+};
+
+async function poll(id, n) {
+  const s = await api({ action: 'status', access_token: sessionStorage.getItem('tt_token'), publish_id: id });
+  const st = s.status && s.status.status;
+  if (st === 'PUBLISH_COMPLETE') { $('postMsg').textContent = 'Posted! Your video is now on your TikTok profile.'; return; }
+  if (st === 'FAILED') { $('postMsg').className = 'warn'; $('postMsg').textContent = 'TikTok could not publish this video: ' + (s.status.fail_reason || ''); return; }
+  if (n < 30) setTimeout(() => poll(id, n + 1), 5000);
+}
+
+boot();
+</script>
+</body>
+</html>
